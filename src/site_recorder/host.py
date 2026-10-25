@@ -12,7 +12,7 @@ ACTIVE session's folder — the same files and formats as the in-repo
 sessions unchanged):
 
     archive/session.warc.gz       request/response records (+ SiteBench headers)
-    browser_screenshots/*.png     one per captured event, ``<ts>_<event>.png``
+    browser_screenshots/*.webp    one per captured event, ``<ts>_<event>.webp`` (CSS px)
     events.jsonl                  event metadata (screenshot payload stripped)
     tab_timeline.jsonl            tab activations / window focus
     dom_snapshots/                rendered-DOM HTML + index.jsonl
@@ -29,7 +29,7 @@ browser is the dedicated recording profile; otherwise it tells the extension
 to stand down and exits within milliseconds.
 
 Differences from the in-repo host (deliberate): no live captioning (done
-server-side now), PIL instead of OpenCV for the rare JPEG screenshot, a
+server-side now), PIL instead of OpenCV for screenshots (WebP at CSS px), a
 per-session host lock so two host processes never append to the same files,
 counters/numbering that survive host restarts, and stdout reserved strictly
 for the protocol.
@@ -68,6 +68,10 @@ from .redact import Redactor, load_or_create_key
 # Frames on the wire: 4-byte native-endian length + UTF-8 JSON. Chrome caps
 # extension->host messages at 64 MiB; anything bigger is a framing error.
 _MAX_MESSAGE = 64 * 1024 * 1024
+
+# WebP quality for screenshots. 85 keeps small text crisp; on real sessions it
+# (plus the CSS-px downscale) stores ~15-20% of the old full-DPI PNG bytes.
+SCREENSHOT_QUALITY = 85
 
 # The recorder's old live dashboard ran on these origins; the extension still
 # filters them, and so do we (harmless when nothing runs there).
@@ -229,7 +233,6 @@ class ExtensionHost:
         self.archive_dir = self.session_dir / "archive"
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         self.warc_path = self.archive_dir / "session.warc.gz"
-        self._warned_stale_jpeg = False
         # Requests are HELD until their response arrives (the extension sends
         # a response only at loadingFinished) so the WARC gets each request
         # immediately followed by its response — the pipeline pairs a
@@ -561,9 +564,7 @@ class ExtensionHost:
         event_type = _SAFE_NAME.sub("_", str(msg.get("event_type") or "unknown"))[:60]
         image_data = msg.pop("image_data", None)
 
-        img_bytes = self._decode_image(image_data) if image_data else None
-        if img_bytes is not None:
-            img_bytes = self._redact_screenshot(img_bytes, msg)
+        img_bytes = self._process_screenshot(image_data, msg) if image_data else None
         if img_bytes is None and image_data:
             msg["screenshot"] = False
 
@@ -585,71 +586,73 @@ class ExtensionHost:
         if img_bytes is not None:
             ss_dir = self.session_dir / "browser_screenshots"
             ss_dir.mkdir(exist_ok=True)
-            out_path = ss_dir / f"{timestamp:.6f}_{event_type}.png"
+            out_path = ss_dir / f"{timestamp:.6f}_{event_type}.webp"
             with open(out_path, "wb") as f:
                 f.write(img_bytes)
 
-    def _redact_screenshot(self, png: bytes, msg: dict) -> bytes | None:
-        """Blank the boxes of sensitive fields (card numbers, one-time codes,
-        unmasked passwords) before the screenshot touches disk. Boxes come in
-        top-viewport CSS px; the image is in device px. A screenshot showing a
-        sensitive field whose position is unknown is not kept at all."""
+    def _process_screenshot(self, image_data: str, msg: dict) -> bytes | None:
+        """Decode the capture, blank sensitive fields, scale it from device px
+        down to CSS px and encode it as WebP. Screenshots are by far the bulk
+        of a recording: full-DPI PNGs run ~300 KB each, this is ~5x smaller."""
         if msg.get("redact_unlocated"):
+            # A sensitive field whose position is unknown: keep no image at all.
             logging.info("screenshot dropped: sensitive field at an unknown position")
             msg["screenshot_withheld"] = "sensitive_unlocated"
             return None
-        rects = msg.get("redact_rects")
-        if not rects:
-            return png
         try:
-            from PIL import Image, ImageDraw
-            img = Image.open(io.BytesIO(png))
+            _header, b64 = image_data.split(",", 1)
+            raw = base64.b64decode(b64)
+        except Exception:
+            return None
+        try:
+            from PIL import Image
+            img = Image.open(io.BytesIO(raw))
             img.load()
-            d = msg.get("details") if isinstance(msg.get("details"), dict) else {}
-            try:
-                vw = float(d.get("vw") or 0)
-                scale = img.width / vw if vw else float(d.get("dpr") or 1.0)
-            except (TypeError, ValueError):
-                scale = 1.0
+            img = img.convert("RGB")
+        except Exception as e:
+            logging.error(f"screenshot decode failed: {e}")
+            return None
+        d = msg.get("details") if isinstance(msg.get("details"), dict) else {}
+        try:
+            vw = float(d.get("vw") or 0)
+            scale = img.width / vw if vw else float(d.get("dpr") or 1.0)
+        except (TypeError, ValueError):
+            scale = 1.0
+        rects = msg.get("redact_rects")
+        if rects:
+            img = self._redact_screenshot(img, rects, scale, msg)
+            if img is None:
+                return None
+        # Device px -> CSS px: the page as laid out, without the HiDPI multiple.
+        if scale > 1.05:
+            img = img.resize((max(1, round(img.width / scale)), max(1, round(img.height / scale))),
+                             Image.LANCZOS)
+        try:
+            buf = io.BytesIO()
+            img.save(buf, format="WEBP", quality=SCREENSHOT_QUALITY, method=4)
+            return buf.getvalue()
+        except Exception as e:
+            logging.error(f"screenshot encode failed: {e}")
+            return None
+
+    def _redact_screenshot(self, img, rects: list, scale: float, msg: dict):
+        """Blank the boxes of sensitive fields (card numbers, one-time codes,
+        unmasked passwords) before the screenshot touches disk. Boxes come in
+        top-viewport CSS px; the image is still in device px here."""
+        try:
+            from PIL import ImageDraw
             draw = ImageDraw.Draw(img)
             pad = 4
             for r in rects:
                 x, y, w, h = (float(v) for v in r[:4])
                 draw.rectangle([(x - pad) * scale, (y - pad) * scale,
                                 (x + w + pad) * scale, (y + h + pad) * scale], fill=(128, 128, 128))
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
             msg["redacted_boxes"] = len(rects)
-            return buf.getvalue()
+            return img
         except Exception as e:
             logging.error(f"screenshot redaction failed ({e}) — dropping the image")
             msg["screenshot_withheld"] = "redaction_failed"
             return None
-
-    def _decode_image(self, image_data: str) -> bytes | None:
-        try:
-            header, b64 = image_data.split(",", 1)
-        except (ValueError, AttributeError):
-            return None
-        try:
-            raw = base64.b64decode(b64)
-        except Exception:
-            return None
-        if header.startswith("data:image/png"):
-            return raw
-        if header.startswith("data:image/jpeg"):
-            if not self._warned_stale_jpeg:
-                self._warned_stale_jpeg = True
-                logging.warning("received a JPEG screenshot (captureVisibleTab fallback) — re-encoding to PNG")
-            try:
-                from PIL import Image
-                buf = io.BytesIO()
-                Image.open(io.BytesIO(raw)).save(buf, format="PNG")
-                return buf.getvalue()
-            except Exception as e:
-                logging.error(f"JPEG->PNG re-encode failed: {e}")
-                return None
-        return None
 
     def _handle_recording_marker(self, msg: dict) -> None:
         ts = msg.get("timestamp")

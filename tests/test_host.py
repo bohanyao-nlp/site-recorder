@@ -91,11 +91,11 @@ def test_full_session(home, host_factory):
     assert done["reason"] == "stop"
 
     # screenshot <-> events.jsonl share the exact timestamp (pipeline join key)
-    shots = list((sd / "browser_screenshots").glob("*.png"))
-    assert len(shots) == 1 and shots[0].read_bytes() == PNG_1x1
+    shots = list((sd / "browser_screenshots").glob("*.webp"))
+    assert len(shots) == 1 and shots[0].read_bytes()[8:12] == b"WEBP"
     events = [json.loads(l) for l in (sd / "events.jsonl").read_text().splitlines()]
     snap = [e for e in events if e["type"] == "browser_snapshot"][0]
-    assert shots[0].name == f"{snap['timestamp']:.6f}_click_action.png"
+    assert shots[0].name == f"{snap['timestamp']:.6f}_click_action.webp"
     assert "image_data" not in snap
     assert any(e["type"] == "recording_paused" for e in events)
     assert json.loads((sd / "status.json").read_text())["paused"] is True

@@ -50,7 +50,9 @@ def screenshot_times(session_dir: Path) -> list[float]:
     out = []
     d = session_dir / "browser_screenshots"
     if d.is_dir():
-        for p in d.glob("*.png"):
+        for p in d.iterdir():
+            if p.suffix.lower() not in (".webp", ".png"):
+                continue
             try:
                 out.append(float(p.name.split("_", 1)[0]))
             except ValueError:

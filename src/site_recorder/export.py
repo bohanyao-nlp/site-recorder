@@ -4,7 +4,7 @@ Layout of ``<session_id>.zip``::
 
     <session_id>/                      the session folder, as recorded
         archive/session.warc.gz
-        browser_screenshots/*.png
+        browser_screenshots/*.webp
         events.jsonl  tab_timeline.jsonl  dom_snapshots/  ...
         export_manifest.json           written last: versions +
                                        sha256 of every file above

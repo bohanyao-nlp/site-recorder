@@ -139,11 +139,13 @@ def test_screenshot_redaction_and_event_only(home, host_factory):
              "details": {"key": "j", "combo": "j"}, "url": "https://e.com/"})
     _stop(sd, hp)
     from PIL import Image
-    shots = sorted((sd / "browser_screenshots").glob("*.png"))
+    shots = sorted((sd / "browser_screenshots").glob("*.webp"))
     assert len(shots) == 1                                   # unlocated -> withheld, event-only -> none
     img = Image.open(shots[0]).convert("RGB")
-    assert img.getpixel((24, 8)) == (128, 128, 128)          # inside the box (12,4 CSS -> 24,8 px)
-    assert img.getpixel((2, 18)) == (255, 255, 255)          # outside
+    assert img.size == (20, 10)                              # stored at CSS px, not device px
+    near = lambda px, c: all(abs(a - b) <= 6 for a, b in zip(px, c))   # WebP is lossy
+    assert near(img.getpixel((12, 4)), (128, 128, 128))      # inside the box
+    assert near(img.getpixel((1, 9)), (255, 255, 255))       # outside
     ev = [json.loads(l) for l in (sd / "events.jsonl").read_text().splitlines()]
     snaps = [e for e in ev if e.get("type") == "browser_snapshot"]
     assert len(snaps) == 3 and all("image_data" not in e for e in snaps)
