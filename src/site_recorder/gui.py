@@ -170,17 +170,15 @@ class App:
 
         ttk.Label(t, text="2. Install the SITE Collector extension (once)", style="H.TLabel").grid(
             row=6, column=0, columnspan=2, sticky="w")
-        self.ext_status = ttk.Label(t, text="", style="Dim.TLabel")
+        self.ext_status = ttk.Label(t, text="", style="Dim.TLabel", wraplength=680)
         self.ext_status.grid(row=7, column=0, columnspan=2, sticky="w", pady=(2, 4))
         self.ext_steps = ttk.Label(t, text="", wraplength=680, justify="left")
         self.ext_steps.grid(row=8, column=0, columnspan=2, sticky="w")
         eb = ttk.Frame(t)
         eb.grid(row=9, column=0, columnspan=2, sticky="w", pady=(6, 12))
-        ttk.Button(eb, text="Install from Chrome Web Store",
-                   command=self.on_install_store).pack(side="left")
-        ttk.Button(eb, text="Use the bundled copy", command=self.on_install_bundled).pack(side="left", padx=6)
-        ttk.Button(eb, text="Copy folder path", command=self.on_copy_ext_path).pack(side="left")
-        ttk.Button(eb, text="Check again", command=self.refresh_setup).pack(side="left", padx=6)
+        ttk.Button(eb, text="Use the bundled copy", command=self.on_install_bundled).pack(side="left")
+        ttk.Button(eb, text="Copy folder path", command=self.on_copy_ext_path).pack(side="left", padx=6)
+        ttk.Button(eb, text="Check again", command=self.refresh_setup).pack(side="left")
 
         ttk.Label(t, text="3. Sign in to the websites you will use (optional)", style="H.TLabel").grid(
             row=10, column=0, columnspan=2, sticky="w")
@@ -347,7 +345,10 @@ class App:
         if b not in browsers.DISPLAY_NAME:
             return
         stt = browsers.extension_state(b)
-        if stt["installed"] and stt["enabled"]:
+        if setup.outdated_store_build(stt):
+            self.ext_status.configure(text=f"✗ Out-of-date Web Store version ({stt['version'] or 'unknown'}) — "
+                                           f"{setup.OUTDATED_STORE_FIX}", style="Bad.TLabel")
+        elif stt["installed"] and stt["enabled"]:
             src = "Web Store" if stt.get("source") == "store" else "bundled copy"
             self.ext_status.configure(text=f"✓ Installed in the {browsers.DISPLAY_NAME[b]} recording profile"
                                            f" ({src}" + (f", version {stt['version']})" if stt["version"] else ")"),
@@ -360,7 +361,7 @@ class App:
                                       style="Bad.TLabel")
         else:
             self.ext_status.configure(text="✗ Not installed yet", style="Bad.TLabel")
-        self.ext_steps.configure(text=setup.extension_instructions(b))
+        self.ext_steps.configure(text=setup.bundled_instructions(b))
 
     # ---------------------------------------------------------------- actions
     def on_save_settings(self) -> None:
@@ -373,12 +374,6 @@ class App:
             messagebox.showerror("SITE Recorder", f"Setup failed: {e}", parent=self.root)
         self.refresh_setup()
         self.update_buttons()
-
-    def on_install_store(self) -> None:
-        self.on_save_settings()
-        if not self.cfg.browser:
-            return
-        self.run_bg("Opening the Web Store…", lambda: setup.open_webstore_install(self.cfg.browser), kind="job")
 
     def on_install_bundled(self) -> None:
         self.on_save_settings()

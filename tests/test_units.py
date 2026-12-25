@@ -321,3 +321,15 @@ def test_devtools_endpoint_parses_port_file(tmp_path):
     f.write_text("51234\n")                              # half-written: keep waiting
     with pytest.raises(TimeoutError):
         extinstall._devtools_endpoint(f, timeout=0.5)
+
+
+@pytest.mark.parametrize("state, outdated", [
+    ({"installed": True, "source": "store", "version": "1.7.1"}, True),
+    ({"installed": True, "source": "store", "version": None}, True),
+    ({"installed": True, "source": "store", "version": "99.0.0"}, False),
+    ({"installed": True, "source": "unpacked", "version": "1.7.1"}, False),
+    ({"installed": False, "source": None, "version": None}, False),
+])
+def test_outdated_store_build(state, outdated):
+    from site_recorder import setup
+    assert setup.outdated_store_build(state) is outdated

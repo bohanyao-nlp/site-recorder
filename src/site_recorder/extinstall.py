@@ -4,8 +4,9 @@ How the SITE Collector gets into the recording profile (findings, Chrome/Edge
 155): ``--load-extension`` is ignored by branded Chrome, and an extension
 loaded with the DevTools ``Extensions.loadUnpacked`` command is TEMPORARY
 (purged at the next normal start). The persistent options are a Chrome Web
-Store install (primary: two clicks, no developer mode) or a one-time "Load
-unpacked" of the bundled copy, which only works while Developer mode is ON.
+Store install (not offered: the store serves an out-of-date version) or a
+one-time "Load unpacked" of the bundled copy, which only works while Developer
+mode is ON.
 
 Developer mode lives in the integrity-protected Secure Preferences and cannot
 be pre-seeded in a file. This module flips it ON through the extensions

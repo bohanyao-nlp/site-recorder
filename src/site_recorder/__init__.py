@@ -13,4 +13,3 @@ NATIVE_HOST_NAME = "com.sitebench.collector"
 # (manifest key from the attach-mode branch) — accepted for compatibility.
 EXTENSION_ID = "gbhaoocbgjdighlaaflhgfbmaahgmjaa"
 ALLOWED_EXTENSION_IDS = (EXTENSION_ID, "dobcejaanjflmobjanngcpchnmagpgdc")
-WEBSTORE_URL = "https://chromewebstore.google.com/detail/" + EXTENSION_ID

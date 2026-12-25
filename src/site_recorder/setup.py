@@ -74,10 +74,26 @@ def extensions_page(browser: str) -> str:
     return "edge://extensions/" if browser == "edge" else "chrome://extensions/"
 
 
-def store_instructions(browser: str) -> str:
-    add = "'Get extension'" if browser == "edge" else "'Add to Chrome'"
-    return (f"Click 'Install from Chrome Web Store'. In the recording browser window that opens, "
-            f"click {add}, then 'Add extension'. Close that window — this tab updates by itself.")
+def bundled_version() -> str:
+    """Version of the extension that ships with this recorder."""
+    manifest = Path(__file__).parent / "extension" / "manifest.json"
+    return json.loads(manifest.read_text(encoding="utf-8"))["version"]
+
+
+def outdated_store_build(state: dict) -> bool:
+    """A Web Store install older than the bundled copy. The store's 1.7.1 lacks
+    skip_domains, card/one-time-code detection and screenshot blanking."""
+    if not state.get("installed") or state.get("source") != "store":
+        return False
+    try:
+        have = tuple(int(x) for x in str(state.get("version")).split(".")[:3])
+    except ValueError:
+        return True          # unknown version: do not vouch for it
+    return have < tuple(int(x) for x in bundled_version().split("."))
+
+
+OUTDATED_STORE_FIX = ("remove SITE Collector on the recording browser's extensions page, "
+                      "then click 'Use the bundled copy'")
 
 
 def load_unpacked_howto() -> str:
@@ -95,7 +111,7 @@ def bundled_instructions(browser: str) -> str:
     ext = paths.extension_dir()
     name = browsers.DISPLAY_NAME[browser]
     return (
-        f"Alternative (if the Web Store is not available): click 'Use the bundled copy'. "
+        f"Click 'Use the bundled copy'. "
         f"Developer mode is switched on for you and the {name} extensions page opens. "
         f"{load_unpacked_howto()}\n    {ext}\n"
         + ("Edge then shows a 'Turn off developer mode?' notice at each start — close it with the X, "
@@ -104,25 +120,13 @@ def bundled_instructions(browser: str) -> str:
     )
 
 
-def extension_instructions(browser: str) -> str:
-    return store_instructions(browser) + "\n\n" + bundled_instructions(browser)
-
-
 def _ensure_browser_closed_for_setup(browser: str) -> None:
     if recorder.active_session():
         raise recorder.RecorderError("Stop the current recording first.")
 
 
-def open_webstore_install(browser: str) -> None:
-    """Primary install path: the Web Store page, in the recording profile."""
-    from . import WEBSTORE_URL
-    prepare(browser)
-    _ensure_browser_closed_for_setup(browser)
-    browsers.launch(browser, [WEBSTORE_URL], log_file=paths.logs_dir() / f"browser-{browser}.log")
-
-
 def open_bundled_install(browser: str) -> str:
-    """Fallback: switch Developer mode on (one-time DevTools launch), then open
+    """Switch Developer mode on (one-time DevTools launch), then open
     the extensions page with the folder path on the clipboard."""
     from .extinstall import enable_developer_mode
     prepare(browser)
@@ -236,21 +240,17 @@ def interactive_setup(browser: str | None = None, noninteractive: bool = False) 
     st = browsers.extension_state(b)
     if st["installed"] and st["enabled"]:
         print(f"✓ Extension already installed (version {st['version']})")
+        if outdated_store_build(st):
+            print(f"! This is an out-of-date Web Store version — {OUTDATED_STORE_FIX} in the app's Setup tab.")
     elif noninteractive:
         print("! Extension not installed yet — open the app (site-recorder) → Setup, or run "
               "`site-recorder setup` interactively.")
     else:
         print("\nOne-time step — install the SITE Collector extension into the recording browser.")
-        print("  1) from the Chrome Web Store (recommended)\n  2) the bundled copy (Load unpacked)")
-        choice = _ask("Choose", "1")
-        if choice.strip() == "2":
-            print("\n" + bundled_instructions(b))
-            _ask("\nPress Enter to open the extensions page")
-            print(open_bundled_install(b))
-        else:
-            print("\n" + store_instructions(b))
-            _ask("\nPress Enter to open the Web Store page")
-            open_webstore_install(b)
+        print("Developer mode is switched on for you and the extensions page opens. " + load_unpacked_howto()
+              + f"\n    {paths.extension_dir()}\nKeep Developer mode on — turning it off disables the recorder.")
+        _ask("\nPress Enter to open the extensions page")
+        print(open_bundled_install(b))
         print("Waiting for the extension to appear (close the recording browser window when done)…")
         if wait_for_extension(b):
             print("✓ Extension installed")
@@ -510,7 +510,9 @@ def doctor_report() -> str:
                    if st.get("problem") == "developer_mode_off"
                    else "enable SITE Collector on the extensions page")
             check(st["enabled"], f"extension enabled{' (Developer mode is off)' if st.get('problem') == 'developer_mode_off' else ''}", fix)
-            bundled = json.loads((Path(__file__).parent / "extension" / "manifest.json").read_text())["version"]
+            bundled = bundled_version()
+            check(not outdated_store_build(st), "extension is not an out-of-date Web Store version",
+                  OUTDATED_STORE_FIX)
             # (the bundled copy is installed as <version>.<code stamp>)
             if st["version"] and ".".join(st["version"].split(".")[:3]) != bundled:
                 lines.append(f"  note: profile has extension v{st['version']}, this recorder bundles v{bundled}"

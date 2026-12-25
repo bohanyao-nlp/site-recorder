@@ -104,8 +104,7 @@ If you prefer the terminal, everything in the app works there too:
 site-recorder setup | browser | start | stop | pause | resume | status | list | export | delete ID | open | doctor
 ```
 
-`site-recorder setup` asks which extension to install: choose 2, the bundled copy. `site-recorder start`
-keeps recording until you close the recording browser or press Ctrl+C.
+`site-recorder start` keeps recording until you close the recording browser or press Ctrl+C.
 
 ## Troubleshooting
 
