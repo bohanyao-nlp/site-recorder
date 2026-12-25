@@ -39,14 +39,17 @@ same way and run the installer again. Your existing recordings won't be affected
 ## 2. One-time setup (in the app's *Setup* tab)
 
 1. **Browser**: pick Chrome or Edge.
-2. [**Install the SITE Collector extension**](https://chromewebstore.google.com/detail/site-collector/gbhaoocbgjdighlaaflhgfbmaahgmjaa).
-
-   *If the Web Store link doesn't work:* click *Use the bundled copy*. The app turns on Developer mode
-   and opens the extensions page for you. Then:
+2. **Extension**: click *Use the bundled copy*. The app turns on Developer mode and opens the extensions
+   page for you. Then:
    - click **Load unpacked**;
-   - paste the folder path (it's already copied to your clipboard).
+   - paste the folder path (it's already copied to your clipboard) and select that folder. On macOS,
+     press ⌘⇧G in the dialog first; on Linux, Ctrl+L.
 
    Leave Developer mode on. If Edge shows a "Turn off developer mode?" notice, close it with the **X**.
+
+   **Please don't use the Chrome Web Store version for now.** It's an older release (1.7.1) without some
+   of the privacy protections described below. If you already installed it, remove SITE Collector on the
+   recording browser's extensions page, then follow the steps above.
 3. *(Optional)* Click *Open recording browser (not recorded)* and log in to any sites you plan to use.
    The recording browser starts out with no logins, and it keeps the ones you add here.
 
@@ -64,18 +67,30 @@ you visit and their network traffic, and any files you upload or download in tha
 
 **What doesn't:** anything you type into password, card-number or one-time-code fields. Those fields are
 blanked out in screenshots, and what you typed is removed from the network traffic. Login cookies and
-tokens are replaced by meaningless placeholders. Password-manager websites are never recorded. To skip
-other sites, add them to `"skip_domains"` in the app folder's `config.json` (for example
-`"mybank.com, mail.example.org"`).
+tokens are replaced by meaningless placeholders. The major password managers' websites are never
+recorded.
+
+**To skip other sites,** such as your bank, close SITE Recorder, set `"skip_domains"` in `config.json`
+(for example `"mybank.com, mail.example.org"`), and open the app again. The file appears once you've
+picked a browser in *Setup*. It's in the app folder:
+
+| OS | App folder |
+|---|---|
+| **Windows** | `%LOCALAPPDATA%\SiteRecorder` |
+| **macOS** | `~/Library/Application Support/SiteRecorder` |
+| **Linux** | `~/.local/share/site-recorder` |
 
 ## 4. Send me your recordings
 
 Before you export, you can look through your sessions in the app and **delete** any you'd rather not
 share.
 
-Then click **Export new sessions**. This saves a `.zip` for each session to `~/SiteRecorder/exports`.
-Upload those to the shared Torch folder (or send them however we agreed) and let me know when they're
-there.
+Then click **Export new sessions**. This saves a `.zip` for each session you haven't exported yet to
+`~/SiteRecorder/exports` (`C:\Users\<you>\SiteRecorder\exports` on Windows).
+
+Upload those to a gated Hugging Face dataset, following the sharing steps in the recording instructions
+I sent you, and email me the link at [by2613@nyu.edu](mailto:by2613@nyu.edu). Keep your files until I
+confirm I've downloaded them.
 
 Each zip includes checksums, so I can tell if a file got damaged on the way.
 
@@ -86,10 +101,11 @@ Each zip includes checksums, so I can tell if a file got damaged on the way.
 If you prefer the terminal, everything in the app works there too:
 
 ```
-site-recorder setup | start | stop | pause | resume | status | list | export | delete ID | doctor
+site-recorder setup | browser | start | stop | pause | resume | status | list | export | delete ID | open | doctor
 ```
 
-`site-recorder start` keeps recording until you close the recording browser or press Ctrl+C.
+`site-recorder setup` asks which extension to install: choose 2, the bundled copy. `site-recorder start`
+keeps recording until you close the recording browser or press Ctrl+C.
 
 ## Troubleshooting
 
@@ -134,9 +150,11 @@ session into `sessions/` and generates the video, captions and title:
 `src/site_recorder/extension/manifest.json` whenever the extension changes. For a Chrome Web Store
 upload, zip the `extension/` folder with the manifest's `"key"` removed, because the store rejects keyed
 packages. The key keeps the unpacked copy's ID equal to the store ID. The listing is owned by valteu's
-account, and the store currently has 1.7.1.
+account. The store still has 1.7.1, which predates `skip_domains`, card and one-time-code field
+detection, and screenshot blanking (all added in 1.9.0). Until a new version is uploaded, participants
+should use the bundled copy.
 
-**Tests.** `uv run --with pytest pytest tests`.
+**Tests.** `uv run --with pytest pytest tests`, and `node --test` in `tests/js`.
 
 **Known limitations.**
 - macOS and Linux were reviewed but never run on real hardware.
